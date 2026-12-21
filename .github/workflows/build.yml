@@ -79,11 +79,11 @@ jobs:
             FILES+=("tcc-${VERSION}-${p}.xe" "tcc-${VERSION}-${p}.xe.sha256")
           done
           if gh release view latest >/dev/null 2>&1; then
-            # 清理旧资产，避免平台资产堆积
-            for p in $PLATFORMS; do
-              gh release delete-asset latest "tcc-${VERSION}-${p}.xe" -y >/dev/null 2>&1 || true
-              gh release delete-asset latest "tcc-${VERSION}-${p}.xe.sha256" -y >/dev/null 2>&1 || true
-            done
+            # 清理所有旧 .xe 资产（含旧版本/旧平台），避免堆积
+            gh release view latest --json assets -q '.assets[].name' 2>/dev/null | \
+              grep -E '^tcc-.*\.xe(\.sha256)?$' | while read -r old; do
+                gh release delete-asset latest "$old" -y >/dev/null 2>&1 || true
+              done
             gh release upload latest "${FILES[@]}" --clobber
           else
             gh release create latest "${FILES[@]}" --title "Latest Build" \
