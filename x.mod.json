@@ -1,0 +1,14 @@
+{
+  "name": "tcc",
+  "version": "1.0.0",
+  "scope": "rxlang",
+  "description": "Tiny C Compiler 运行时编译——在 x-lang 里把 C 源码即时编译成机器码并调用，轻量插件与 JIT 生态包",
+  "license": "LGPL-2.1",
+  "repository": "https://github.com/rxlang/tcc-pkg",
+  "tags": ["tcc", "jit", "c", "native", "runtime-compile", "plugin"],
+  "categories": ["开发工具", "系统"],
+  "native": true,
+  "cxx": ["tcc"],
+  "makefile": "Makefile",
+  "deps": {}
+}

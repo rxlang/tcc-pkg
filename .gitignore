@@ -1,0 +1,10 @@
+# 构建产物
+*.xe
+*.sha256
+.c++/x86_64/ .c++/x86/ .c++/aarch64/ .c++/armv7/
+.c++/aarch64-bionic/ .c++/armv7-bionic/
+# 编译缓存
+_x_/
+*.o
+# 临时
+*.log

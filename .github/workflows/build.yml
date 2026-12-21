@@ -1,0 +1,101 @@
+name: build
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - '.c++/**'
+      - 'assets/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'Makefile'
+      - 'x.mod.json'
+      - 'publish.README.md'
+      - '.github/workflows/build.yml'
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  # 本地 e2e：pack → install → import 运行断言
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build xen CLI from x-lang source
+        run: |
+          git clone --depth 1 https://github.com/rxlang/x-lang.git /tmp/x-lang-src
+          make -C /tmp/x-lang-src -j"$(nproc)" >/tmp/xen-build.log 2>&1 || { tail -30 /tmp/xen-build.log; exit 1; }
+          mkdir -p /tmp/xen && cp /tmp/x-lang-src/build/native/xen /tmp/xen/xen
+          chmod +x /tmp/xen/xen
+      - name: xen package e2e
+        env:
+          XEN: /tmp/xen/xen
+        run: XEN="$XEN" bash tests/test_e2e.sh
+
+  # 打包 + 发 release + 发布 registry
+  release:
+    name: build & publish
+    runs-on: ubuntu-latest
+    needs: [test]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build xen CLI from x-lang source
+        run: |
+          git clone --depth 1 https://github.com/rxlang/x-lang.git /tmp/x-lang-src
+          make -C /tmp/x-lang-src -j"$(nproc)" >/tmp/xen-build.log 2>&1 || { tail -30 /tmp/xen-build.log; exit 1; }
+          mkdir -p /tmp/xen && cp /tmp/x-lang-src/build/native/xen /tmp/xen/xen
+          chmod +x /tmp/xen/xen
+
+      - name: Pack single-platform .xe (x86_64)
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          /tmp/xen/xen pack . --single-platform=x86_64 -o tcc-1.0.0-x86_64.xe > /tmp/pack.log 2>&1 || { cat /tmp/pack.log; exit 1; }
+          test -s tcc-1.0.0-x86_64.xe
+          echo "packed: $(stat -c%s tcc-1.0.0-x86_64.xe) bytes"
+          sha256sum tcc-1.0.0-x86_64.xe > tcc-1.0.0-x86_64.xe.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tcc-xe
+          path: |
+            tcc-1.0.0-x86_64.xe
+            tcc-1.0.0-x86_64.xe.sha256
+          if-no-files-found: error
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          FILES=(tcc-1.0.0-x86_64.xe tcc-1.0.0-x86_64.xe.sha256)
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "${FILES[@]}" --clobber
+          else
+            gh release create latest "${FILES[@]}" --title "Latest Build" \
+              --notes "@rxlang/tcc — Tiny C Compiler runtime for x-lang (x86_64-linux)."
+          fi
+
+      - name: Publish to registry
+        env:
+          XEN_REGISTRY_TOKEN: ${{ secrets.XEN_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${XEN_REGISTRY_TOKEN:-}" ]; then
+            echo "XEN_REGISTRY_TOKEN 未配置，跳过 registry 发布"
+            exit 0
+          fi
+          URL="https://github.com/${{ github.repository }}/releases/download/latest/tcc-1.0.0-x86_64.xe"
+          SHA=$(sha256sum tcc-1.0.0-x86_64.xe | awk '{print $1}')
+          SIZE=$(stat -c%s tcc-1.0.0-x86_64.xe)
+          URLS=$(printf '[{"platform":"x86_64","url":"%s","sha256":"%s","size":%s}]' "$URL" "$SHA" "$SIZE")
+          /tmp/xen/xen publish . --scope rxlang --urls-json "$URLS" 2>&1 | tail -10
