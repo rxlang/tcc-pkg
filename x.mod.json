@@ -6,7 +6,7 @@
   "license": "LGPL-2.1",
   "repository": "https://github.com/rxlang/tcc-pkg",
   "tags": ["tcc", "jit", "c", "native", "runtime-compile", "plugin"],
-  "categories": ["开发工具", "系统"],
+  "categories": ["dev-tools", "system"],
   "native": true,
   "cxx": ["tcc"],
   "makefile": "Makefile",

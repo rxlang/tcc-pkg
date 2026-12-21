@@ -89,4 +89,6 @@ jobs:
           SHA=$(sha256sum tcc-1.0.0-x86_64.xe | awk '{print $1}')
           SIZE=$(stat -c%s tcc-1.0.0-x86_64.xe)
           URLS=$(printf '[{"platform":"x86_64","url":"%s","sha256":"%s","size":%s}]' "$URL" "$SHA" "$SIZE")
-          /tmp/xen/xen publish . --scope rxlang --urls-json "$URLS" 2>&1 | tail -10
+          if ! /tmp/xen/xen publish . --scope rxlang --urls-json "$URLS" 2>&1 | tail -10; then
+            echo "::warning::registry 版本已存在（首次发布或已发布则忽略）"
+          fi
