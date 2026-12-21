@@ -3,15 +3,6 @@ name: build
 on:
   push:
     branches: [master, main]
-    paths:
-      - '.c++/**'
-      - 'assets/**'
-      - 'src/**'
-      - 'tests/**'
-      - 'Makefile'
-      - 'x.mod.json'
-      - 'publish.README.md'
-      - '.github/workflows/build.yml'
     tags: ['v*']
   workflow_dispatch:
 
