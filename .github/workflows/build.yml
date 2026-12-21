@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  VERSION: "1.1.0"
+  VERSION: "1.2.0"
   PLATFORMS: "x86_64 aarch64-bionic armv7-bionic"
 
 jobs:
