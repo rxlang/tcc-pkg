@@ -274,6 +274,36 @@ std::string define(std::string macro, std::string value) {
     return "ok: " + macro + "=" + value;
 }
 
+// TCC 生成的 .so 缺少 PT_GNU_STACK，loader 默认要求可执行栈，严格环境
+// （CI 容器/SELinux）会拒绝 dlopen。这里把一个非必需的 GNU_EH_FRAME phdr
+// 改写成 PT_GNU_STACK(RW, 无 X)，不增加 phdr 数量、不移动 section 表。
+static void fixExecStack(const char* path) {
+    FILE* f = fopen(path, "r+b");
+    if (!f) return;
+    unsigned char h[64];
+    if (fread(h, 1, 64, f) != 64) { fclose(f); return; }
+    if (h[0]!=0x7f || h[1]!='E' || h[2]!='L' || h[3]!='F' || h[4]!=2) { fclose(f); return; } // ELF64 LE
+    unsigned e_phoff=0, e_phentsize=0, e_phnum=0;
+    memcpy(&e_phoff, h+32, 2); memcpy(&e_phentsize, h+54, 2); memcpy(&e_phnum, h+56, 2);
+    if (!e_phoff || e_phentsize < 56) { fclose(f); return; }
+    for (unsigned i=0;i<e_phnum;i++) {
+        unsigned char ph[56];
+        if (fseek(f, e_phoff+i*e_phentsize, SEEK_SET)!=0) break;
+        if (fread(ph,1,56,f)!=56) break;
+        unsigned type=0; memcpy(&type, ph, 4);
+        if (type==0x6474e551) { fclose(f); return; }  // 已有 GNU_STACK
+        if (type==0x6474e550) {  // GNU_EH_FRAME -> GNU_STACK
+            unsigned char np[56]; memset(np,0,56);
+            unsigned t=0x6474e551, fl=6;  // PF_R|PF_W
+            memcpy(np,&t,4); memcpy(np+4,&fl,4);
+            fseek(f, e_phoff+i*e_phentsize, SEEK_SET);
+            fwrite(np,1,56,f);
+            break;
+        }
+    }
+    fclose(f);
+}
+
 // 把 C 源码编译成 .so 文件（供 ffi.load 加载）
 // TCC_OUTPUT_DLL 模式生成位置无关 .so，纯 C 函数（无宿主符号依赖）可被 ffi.load 加载。
 std::string output_file(LaxVM* vm, std::string src, std::string path) {
@@ -287,6 +317,7 @@ std::string output_file(LaxVM* vm, std::string src, std::string path) {
     if (api.compile(s, full.c_str()) < 0) { if (api.del) api.del(s); lax_raise(vm, "RuntimeError", "C 源码编译失败"); return ""; }
     if (api.outputFile(s, path.c_str()) < 0) { if (api.del) api.del(s); lax_raise(vm, "RuntimeError", "写出 .so 失败"); return ""; }
     if (api.del) api.del(s);
+    fixExecStack(path.c_str());
     struct stat st{};
     return (::stat(path.c_str(), &st) == 0) ? path : std::string("");
 }
