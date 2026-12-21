@@ -12,7 +12,8 @@ export X_HOME="$WORK/xhome"
 mkdir -p "$X_HOME" "$WORK/proj"
 
 cd "$ROOT"
-"$XEN" pack . -o "$WORK/tcc.xe" >/dev/null
+# 用与 CI 相同的单平台打包脚本（x86_64 本机实跑）
+bash scripts/pack_platform.sh x86_64 "$WORK/tcc.xe" "$XEN" >/dev/null
 cd "$WORK/proj"
 "$XEN" install "$WORK/tcc.xe" >/dev/null
 "$XEN" run "$ROOT/tests/test.x"

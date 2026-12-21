@@ -1,10 +1,11 @@
-# 构建产物
+# 构建产物（.xe 由 CI 生成，不提交）
 *.xe
 *.sha256
-.c++/x86_64/ .c++/x86/ .c++/aarch64/ .c++/armv7/
-.c++/aarch64-bionic/ .c++/armv7-bionic/
+# 预编译桥接 .so 需提交（CI 直接打包，避免 CI 依赖 NDK/x-lang 交叉环境）
+# .c++/<arch>/*.so 不忽略
 # 编译缓存
 _x_/
 *.o
+.abi-tmp/
 # 临时
 *.log

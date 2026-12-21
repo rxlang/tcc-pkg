@@ -13,8 +13,12 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  VERSION: "1.1.0"
+  PLATFORMS: "x86_64 aarch64-bionic armv7-bionic"
+
 jobs:
-  # 本地 e2e：pack → install → import 运行断言
+  # 本地 e2e：pack → install → import 运行断言（x86_64 实跑）
   test:
     name: test
     runs-on: ubuntu-latest
@@ -26,12 +30,12 @@ jobs:
           make -C /tmp/x-lang-src -j"$(nproc)" >/tmp/xen-build.log 2>&1 || { tail -30 /tmp/xen-build.log; exit 1; }
           mkdir -p /tmp/xen && cp /tmp/x-lang-src/build/native/xen /tmp/xen/xen
           chmod +x /tmp/xen/xen
-      - name: xen package e2e
+      - name: xen package e2e (x86_64)
         env:
           XEN: /tmp/xen/xen
         run: XEN="$XEN" bash tests/test_e2e.sh
 
-  # 打包 + 发 release + 发布 registry
+  # 打包三平台 .xe + 发 release + 发布 registry
   release:
     name: build & publish
     runs-on: ubuntu-latest
@@ -46,21 +50,23 @@ jobs:
           mkdir -p /tmp/xen && cp /tmp/x-lang-src/build/native/xen /tmp/xen/xen
           chmod +x /tmp/xen/xen
 
-      - name: Pack single-platform .xe (x86_64)
+      - name: Pack per-platform .xe
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
-          /tmp/xen/xen pack . --single-platform=x86_64 -o tcc-1.0.0-x86_64.xe > /tmp/pack.log 2>&1 || { cat /tmp/pack.log; exit 1; }
-          test -s tcc-1.0.0-x86_64.xe
-          echo "packed: $(stat -c%s tcc-1.0.0-x86_64.xe) bytes"
-          sha256sum tcc-1.0.0-x86_64.xe > tcc-1.0.0-x86_64.xe.sha256
+          for p in $PLATFORMS; do
+            bash scripts/pack_platform.sh "$p" "tcc-${VERSION}-${p}.xe" /tmp/xen/xen
+            test -s "tcc-${VERSION}-${p}.xe"
+            sha256sum "tcc-${VERSION}-${p}.xe" > "tcc-${VERSION}-${p}.xe.sha256"
+            echo "$p: $(stat -c%s tcc-${VERSION}-${p}.xe) bytes"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
           name: tcc-xe
           path: |
-            tcc-1.0.0-x86_64.xe
-            tcc-1.0.0-x86_64.xe.sha256
+            tcc-*.xe
+            tcc-*.xe.sha256
           if-no-files-found: error
 
       - name: Publish rolling release
@@ -68,15 +74,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          FILES=(tcc-1.0.0-x86_64.xe tcc-1.0.0-x86_64.xe.sha256)
+          FILES=()
+          for p in $PLATFORMS; do
+            FILES+=("tcc-${VERSION}-${p}.xe" "tcc-${VERSION}-${p}.xe.sha256")
+          done
           if gh release view latest >/dev/null 2>&1; then
+            # 清理旧资产，避免平台资产堆积
+            for p in $PLATFORMS; do
+              gh release delete-asset latest "tcc-${VERSION}-${p}.xe" -y >/dev/null 2>&1 || true
+              gh release delete-asset latest "tcc-${VERSION}-${p}.xe.sha256" -y >/dev/null 2>&1 || true
+            done
             gh release upload latest "${FILES[@]}" --clobber
           else
             gh release create latest "${FILES[@]}" --title "Latest Build" \
-              --notes "@rxlang/tcc — Tiny C Compiler runtime for x-lang (x86_64-linux)."
+              --notes "@rxlang/tcc — Tiny C Compiler runtime (mob 0.9.28rc) for x-lang. Platforms: x86_64-linux, aarch64-bionic, armv7-bionic."
           fi
 
-      - name: Publish to registry
+      - name: Publish to registry (per-platform urls.json)
         env:
           XEN_REGISTRY_TOKEN: ${{ secrets.XEN_REGISTRY_TOKEN }}
         run: |
@@ -85,10 +99,17 @@ jobs:
             echo "XEN_REGISTRY_TOKEN 未配置，跳过 registry 发布"
             exit 0
           fi
-          URL="https://github.com/${{ github.repository }}/releases/download/latest/tcc-1.0.0-x86_64.xe"
-          SHA=$(sha256sum tcc-1.0.0-x86_64.xe | awk '{print $1}')
-          SIZE=$(stat -c%s tcc-1.0.0-x86_64.xe)
-          URLS=$(printf '[{"platform":"x86_64","url":"%s","sha256":"%s","size":%s}]' "$URL" "$SHA" "$SIZE")
+          ITEMS=""
+          FIRST=1
+          for p in $PLATFORMS; do
+            URL="https://github.com/${{ github.repository }}/releases/download/latest/tcc-${VERSION}-${p}.xe"
+            SHA=$(sha256sum "tcc-${VERSION}-${p}.xe" | awk '{print $1}')
+            SIZE=$(stat -c%s "tcc-${VERSION}-${p}.xe")
+            ITEM=$(printf '{"platform":"%s","url":"%s","sha256":"%s","size":%s}' "$p" "$URL" "$SHA" "$SIZE")
+            if [ $FIRST -eq 1 ]; then ITEMS="$ITEM"; FIRST=0; else ITEMS="$ITEMS,$ITEM"; fi
+          done
+          URLS="[$ITEMS]"
+          echo "urls-json: $URLS"
           if ! /tmp/xen/xen publish . --scope rxlang --urls-json "$URLS" 2>&1 | tail -10; then
-            echo "::warning::registry 版本已存在（首次发布或已发布则忽略）"
+            echo "::warning::registry 版本已存在或发布失败（首次发布或已发布则忽略）"
           fi
