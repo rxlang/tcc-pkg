@@ -10,8 +10,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ARCH="${1:?缺少 arch}"
-OUT="${2:?缺少输出路径}"
 XEN="${3:-xen}"
+# OUT 转成绝对路径（脚本内会 cd 到临时 staging 目录，相对路径会落到 staging 里被删）
+case "$2" in
+    /*) OUT="$2" ;;
+    *)  OUT="$PWD/$2" ;;
+esac
 
 [ -d "$ROOT/assets/$ARCH" ] || { echo "无平台资产 assets/$ARCH" >&2; exit 1; }
 [ -f "$ROOT/.c++/$ARCH/tcc.so" ] || { echo "无桥接 .so：.c++/$ARCH/tcc.so" >&2; exit 1; }
